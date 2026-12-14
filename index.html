@@ -145,34 +145,41 @@
         rightdrive.value = "1";
       }
     });
-    window.setInterval(sendingDataToServer, sendingInterval);
-    function sendingDataToServer() {
-      if(!driveStatusChanged) return;
-      
-      console.log(driveStatus);
-      ws.send(JSON.stringify(driveStatus));
-      driveStatusChanged = false;
-    };
+    
     function writeStatus (drive, value) {
-        driveStatus = {...driveStatus, [drive.id]: value};
-        driveStatusChanged = true;
+      if (driveStatus[drive.id] === value) return; // Не шлем дубликаты
+        driveStatus = { ...driveStatus, [drive.id]: value };
+  
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(driveStatus)); // Отправляем мгновенно!
+      }
     };
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}`);
+    ws.binaryType = 'blob'; // Получаем готовый Blob напрямую
+    let isVehicleOnline = false;
+    let prevUrl = null;
+
     ws.onopen = () => {
         serverStatus.innerText = " В мережі (очікування кадрів)";
         wsOnline = true;
     }
     ws.onmessage = (e) => {
+      if (!isVehicleOnline) {
+        isVehicleOnline = true;
         serverStatus.innerText = "Підключено до сервера";
-        const blob = new Blob([e.data], {type: 'image/jpeg'});
-        const url = URL.createObjectURL(blob);
-        const oldUrl = img.src;
-        img.src = url;
-        if(oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
         vehicleStatus.innerText = "";
-        wsOnline = true;
+      }
+      wsOnline = true;
+
+      // Отдаем Blob напрямую без new Blob([e.data])
+      const url = URL.createObjectURL(e.data);
+      img.onload = () => {
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+        prevUrl = url;
+      };
+      img.src = url;
     };
     ws.onclose = () => {
         serverStatus.innerText = "Відключено";
